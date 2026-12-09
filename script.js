@@ -9,25 +9,31 @@ const GameState = Object.freeze({
   GAME_ENDED: 'GAME_ENDED'
 });
 
+const VALID_CHOICES = Object.freeze(['Rock', 'Paper', 'Scissors']);
+
+const VALID_TRANSITIONS = Object.freeze({
+  [GameState.IDLE]: Object.freeze([GameState.PLAYING]),
+  [GameState.PLAYING]: Object.freeze([GameState.ROUND_RESOLVED, GameState.GAME_ENDED]),
+  [GameState.ROUND_RESOLVED]: Object.freeze([GameState.PLAYING, GameState.GAME_ENDED]),
+  [GameState.GAME_ENDED]: Object.freeze([GameState.IDLE, GameState.PLAYING])
+});
+
 class GameFSM {
-  constructor() {
-    this.state = GameState.IDLE;
-    this.validTransitions = {
-      [GameState.IDLE]: [GameState.PLAYING],
-      [GameState.PLAYING]: [GameState.ROUND_RESOLVED, GameState.GAME_ENDED],
-      [GameState.ROUND_RESOLVED]: [GameState.PLAYING, GameState.GAME_ENDED],
-      [GameState.GAME_ENDED]: [GameState.IDLE, GameState.PLAYING]
-    };
+  #state = GameState.IDLE;
+
+  get state() {
+    return this.#state;
   }
 
   transitionTo(nextState) {
-    if (this.state === nextState) return;
-    const allowed = this.validTransitions[this.state] || [];
+    if (this.#state === nextState) return true;
+    const allowed = VALID_TRANSITIONS[this.#state] || [];
     if (!allowed.includes(nextState)) {
-      console.warn(`[GameFSM] Illegal transition from ${this.state} to ${nextState}`);
-      return;
+      console.warn(`[GameFSM] Illegal transition from ${this.#state} to ${nextState}`);
+      return false;
     }
-    this.state = nextState;
+    this.#state = nextState;
+    return true;
   }
 }
 
@@ -39,12 +45,24 @@ const totalScore = {
 };
 
 const getComputerChoice = () => {
-  const rpsChoice = ['Rock', 'Paper', 'Scissors'];
-  const cmpChoice = Math.floor(Math.random() * 3);
-  return rpsChoice[cmpChoice];
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const buf = new Uint32Array(1);
+    const limit = Math.floor(0x100000000 / VALID_CHOICES.length) * VALID_CHOICES.length;
+    let rand;
+    do {
+      crypto.getRandomValues(buf);
+      rand = buf[0];
+    } while (rand >= limit);
+    return VALID_CHOICES[rand % VALID_CHOICES.length];
+  }
+  const cmpChoice = Math.floor(Math.random() * VALID_CHOICES.length);
+  return VALID_CHOICES[cmpChoice];
 };
 
 const getResult = (playerChoice, computerChoice) => {
+  if (!VALID_CHOICES.includes(playerChoice) || !VALID_CHOICES.includes(computerChoice)) {
+    throw new RangeError('Invalid Rock-Paper-Scissors choice');
+  }
   if (playerChoice === computerChoice) {
     return 0;
   } else if (
@@ -59,26 +77,28 @@ const getResult = (playerChoice, computerChoice) => {
 };
 
 const showResult = (score, playerChoice, computerChoice) => {
-  const resultDiv = document.getElementById("result");
-  const handsDiv = document.getElementById("hands");
+  const resultDiv = document.getElementById('result');
+  const handsDiv = document.getElementById('hands');
   const playerScoreDiv = document.getElementById('player-score');
 
   if (!resultDiv || !handsDiv || !playerScoreDiv) return;
 
   if (score === 0) {
-    resultDiv.innerText = "It's a tie!";
+    resultDiv.textContent = "It's a tie!";
   } else if (score === 1) {
-    resultDiv.innerText = "You Win!";
+    resultDiv.textContent = 'You Win!';
   } else {
-    resultDiv.innerText = "You Lose!";
+    resultDiv.textContent = 'You Lose!';
   }
 
-  handsDiv.innerText = `🧑‍🦰 ${playerChoice} VS 🤖 ${computerChoice}`;
-  playerScoreDiv.innerText = `Player: ${totalScore.playerScore} | Computer: ${totalScore.computerScore}`;
+  handsDiv.textContent = `🧑‍🦰 ${playerChoice} VS 🤖 ${computerChoice}`;
+  playerScoreDiv.textContent = `Player: ${totalScore.playerScore} | Computer: ${totalScore.computerScore}`;
 };
 
 const onClickRPS = (playerChoice) => {
-  gameFSM.transitionTo(GameState.PLAYING);
+  if (!VALID_CHOICES.includes(playerChoice)) return;
+  if (!gameFSM.transitionTo(GameState.PLAYING)) return;
+
   const computerChoice = getComputerChoice();
   const score = getResult(playerChoice, computerChoice);
 
@@ -88,35 +108,37 @@ const onClickRPS = (playerChoice) => {
     totalScore.computerScore += 1;
   }
 
-  gameFSM.transitionTo(GameState.ROUND_RESOLVED);
+  if (!gameFSM.transitionTo(GameState.ROUND_RESOLVED)) return;
   showResult(score, playerChoice, computerChoice);
 };
 
 const endGame = () => {
-  gameFSM.transitionTo(GameState.GAME_ENDED);
+  if (gameFSM.state === GameState.IDLE) return;
+  if (!gameFSM.transitionTo(GameState.GAME_ENDED)) return;
+
   totalScore.playerScore = 0;
   totalScore.computerScore = 0;
 
-  const resultDiv = document.getElementById("result");
-  const handsDiv = document.getElementById("hands");
+  const resultDiv = document.getElementById('result');
+  const handsDiv = document.getElementById('hands');
   const playerScoreDiv = document.getElementById('player-score');
 
-  if (resultDiv) resultDiv.innerText = '';
-  if (handsDiv) handsDiv.innerText = '';
-  if (playerScoreDiv) playerScoreDiv.innerText = '';
+  if (resultDiv) resultDiv.textContent = '';
+  if (handsDiv) handsDiv.textContent = '';
+  if (playerScoreDiv) playerScoreDiv.textContent = '';
 
   gameFSM.transitionTo(GameState.IDLE);
 };
 
 const playGame = () => {
-  const rpsButtons = document.querySelectorAll(".rpsButton");
-  rpsButtons.forEach(button => {
-    button.onclick = () => onClickRPS(button.value);
+  const rpsButtons = document.querySelectorAll('.rpsButton');
+  rpsButtons.forEach((button) => {
+    button.addEventListener('click', () => onClickRPS(button.value));
   });
 
-  const endGameButton = document.getElementById("endGameButton");
+  const endGameButton = document.getElementById('endGameButton');
   if (endGameButton) {
-    endGameButton.onclick = () => endGame();
+    endGameButton.addEventListener('click', () => endGame());
   }
 };
 
